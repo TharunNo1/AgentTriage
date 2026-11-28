@@ -10,18 +10,27 @@
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="top">
-    <strong>Agent Triage</strong>
+    <strong class="brand"><span class="mark" aria-hidden="true"></span>Agent Triage</strong>
     <div><span id="identity"></span> <button id="sign-out" type="button" hidden>Sign out</button></div>
   </header>
   <main id="main" tabindex="-1">
-    <h1>Incident operations</h1>
     <p id="message" role="status" aria-live="polite"></p>
-    <form id="sign-in" class="panel" autocomplete="off">
-      <label for="key">API key</label>
-      <input id="key" type="password" required spellcheck="false" autocomplete="off">
-      <button>Sign in</button>
+    <form id="sign-in" autocomplete="off">
+      <div class="intro">
+        <h1>Incident<br>operations</h1>
+        <p>Investigate alerts, review remediation proposals, and follow each incident through resolution.</p>
+        <div class="signal-field" aria-hidden="true"></div>
+      </div>
+      <div class="access">
+        <h2>Operator sign-in</h2>
+        <p id="key-help">Use your personal API key to open the incident workspace.</p>
+        <label for="key">API key</label>
+        <input id="key" type="password" required spellcheck="false" autocomplete="off" aria-describedby="key-help">
+        <button>Sign in <span aria-hidden="true">→</span></button>
+      </div>
     </form>
     <section id="workspace" hidden>
+      <h1>Incident operations</h1>
       <dl class="health" aria-label="Application status">
         <div><dt>Database</dt><dd id="database">Unknown</dd></div>
         <div><dt>Redis</dt><dd id="redis">Unknown</dd></div>
@@ -29,7 +38,7 @@
       </dl>
       <div class="layout">
         <section class="panel">
-          <h2>Incidents</h2>
+          <h2>Incident queue</h2>
           <form id="filters">
             <label>Status <select id="filter-status"><option value="">All statuses</option></select></label>
             <label>Service <input id="filter-service" placeholder="Exact service name"></label>
@@ -44,6 +53,7 @@
           <div id="selected" hidden>
             <h3 id="title"></h3>
             <p id="metadata"></p>
+            <h4>Root cause analysis</h4>
             <p id="summary"></p>
             <p id="ticket"></p>
             <section id="proposal" hidden>
