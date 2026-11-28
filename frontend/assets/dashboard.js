@@ -110,7 +110,11 @@ async function loadIncidents(signal, append = false) {
     button.dataset.id = incident.id;
     button.setAttribute("aria-pressed", String(current?.id === incident.id));
     description.className = "hint";
-    description.textContent = `${incident.severity} / ${incident.service} / ${incident.status.replaceAll("_", " ")}`;
+    const severity = document.createElement("span");
+    severity.className = "severity";
+    severity.dataset.level = incident.severity;
+    severity.textContent = incident.severity;
+    description.append(severity, `${incident.service} · ${incident.status.replaceAll("_", " ")}`);
     button.append(description);
     button.addEventListener("click", () => run((signal) => loadDetail(incident.id, signal)));
     item.append(button);
@@ -129,9 +133,13 @@ async function loadEvents(id, signal) {
   const rows = await api(`/v1/incidents/${id}/events?after_id=${eventCursor}&limit=${eventLimit}`, signal);
   for (const event of rows) {
     const item = document.createElement("li");
-    item.textContent = `${time(event.created_at)} / ${event.actor} / ${event.type.replaceAll("_", " ")}`;
-    if (event.to_status) item.append(` / ${event.to_status.replaceAll("_", " ")}`);
+    item.textContent = event.type.replaceAll("_", " ");
+    if (event.to_status) item.append(` → ${event.to_status.replaceAll("_", " ")}`);
     if (typeof event.data?.note === "string" && event.data.note) item.append(` / ${event.data.note}`);
+    const context = document.createElement("span");
+    context.className = "hint";
+    context.textContent = `${event.actor} · ${time(event.created_at)}`;
+    item.append(context);
     byId("events").append(item);
     eventCursor = event.id;
   }
