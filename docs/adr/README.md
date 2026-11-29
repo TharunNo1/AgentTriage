@@ -25,3 +25,4 @@ See [0001](0001-record-architecture-decisions.md) for why and how we record deci
 | [0020](0020-approved-dry-run-delivery.md) | Recover delivery of approved dry-run work | Proposed |
 | [0021](0021-application-operator-console.md) | Application-scoped access to the operator console | Proposed |
 | [0022](0022-application-approval-deadlines.md) | Bound application approval windows by the deployment deadline | Proposed |
+| [0023](0023-workflow-simulator.md) | Exercise the incident workflow with signed synthetic alerts | Proposed |
