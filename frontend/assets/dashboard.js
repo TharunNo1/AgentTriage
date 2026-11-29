@@ -20,7 +20,8 @@ function invite() {
   content.append(template("invite"));
   submit($("#redeem"), async () => {
     await api("/v1/console/redeem", "POST", {code: $("#code").value.trim()});
-    location.assign("/dashboard");
+    if (appId) location.reload();
+    else location.assign("/dashboard");
   });
 }
 function applications(user) {
