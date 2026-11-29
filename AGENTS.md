@@ -115,9 +115,11 @@ then retrieve the matching guides. If the skill is missing from your checkout, f
 ### API
 - Versioned routes under `/v1`. Breaking changes require a new version.
 - Mutating endpoints accept an `Idempotency-Key` header or derive one from the payload.
-- Webhooks are authenticated (HMAC signature or API key). Unauthenticated endpoints: `/healthz`, `/readyz`, `/metrics` only.
+- Webhooks are authenticated (HMAC signature or API key). Public operational endpoints are `/healthz`, `/readyz`,
+  and `/metrics`. The opt-in Google sign-in start and callback establish the human session.
 - The standalone frontend serves a public sign-in shell. FastAPI requires authenticated incident permissions
-  for dashboard data and actions. See [ADR 0018](docs/adr/0018-standalone-dashboard.md).
+  for dashboard data and actions. Human console APIs require current application membership. See
+  [ADR 0018](docs/adr/0018-standalone-dashboard.md) and [ADR 0021](docs/adr/0021-application-operator-console.md).
 - Return RFC 9457 problem-details JSON for errors.
 
 ### Database

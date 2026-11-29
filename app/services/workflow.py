@@ -11,6 +11,7 @@ from app.core.errors import ConflictError, DomainError, NotFoundError
 from app.core.logging import get_logger
 from app.core.metrics import AGENT_LATENCY, JOBS
 from app.core.settings import Settings
+from app.db.console import ConsoleRepository
 from app.db.models import AgentRun, Approval, Incident, RemediationAction
 from app.db.repositories import ActionRepository, AgentRunRepository, ApprovalRepository, EventRepository, IncidentRepository
 from app.db.session import transaction
@@ -126,12 +127,15 @@ class Workflow:
             approval = None
             if target == IncidentStatus.AWAITING_APPROVAL and action is not None:
                 await session.flush()  # approvals.action_id references the action row
+                approval_seconds = await ConsoleRepository(session).approval_window(
+                    incident.service, self._settings.approval_ttl_seconds
+                )
                 approval = Approval(
                     id=uuid.uuid4(),
                     incident_id=incident.id,
                     action_id=action.id,
                     status=ApprovalStatus.PENDING,
-                    expires_at=datetime.now(UTC) + timedelta(seconds=self._settings.approval_ttl_seconds),
+                    expires_at=datetime.now(UTC) + timedelta(seconds=approval_seconds),
                 )
                 session.add(approval)
                 events.add(incident, "approval_requested", SYSTEM_ACTOR, data={"approval_id": str(approval.id)})
@@ -144,7 +148,7 @@ class Workflow:
                 "expire_approval",
                 str(approval.id),
                 job_id=f"expire:{approval.id}",
-                defer_by=timedelta(seconds=self._settings.approval_ttl_seconds),
+                defer_by=timedelta(seconds=approval_seconds),
             )
             await self._notify(incident_id, "approval_requested")
         elif target == IncidentStatus.ESCALATED:
@@ -260,6 +264,7 @@ class Workflow:
         reason: RejectionReason | None = None,
         note: str | None = None,
         approval_id: uuid.UUID | None = None,
+        membership: tuple[uuid.UUID, str] | None = None,
     ) -> Incident:
         if not approve and reason is None:
             raise DomainError("A rejection reason is required")
@@ -267,7 +272,7 @@ class Workflow:
         retriage_attempt: int | None = None
         target: IncidentStatus = IncidentStatus.REMEDIATING
         async with transaction(self._sessionmaker) as session:
-            incident = await self._get_for_update(session, incident_id)
+            incident = await self._get_for_update(session, incident_id, membership)
             if incident.status != IncidentStatus.AWAITING_APPROVAL:
                 raise ConflictError(f"Incident is {incident.status}, not awaiting approval")
             pending = await ApprovalRepository(session).pending_for_incident(incident_id)
@@ -314,10 +319,16 @@ class Workflow:
         return incident
 
     async def operator_transition(
-        self, incident_id: uuid.UUID, target: IncidentStatus, *, actor: str, note: str | None
+        self,
+        incident_id: uuid.UUID,
+        target: IncidentStatus,
+        *,
+        actor: str,
+        note: str | None,
+        membership: tuple[uuid.UUID, str] | None = None,
     ) -> Incident:
         async with transaction(self._sessionmaker) as session:
-            incident = await self._get_for_update(session, incident_id)
+            incident = await self._get_for_update(session, incident_id, membership)
             if not can_transition(incident.status, target, by_operator=True):
                 raise ConflictError(f"Cannot move incident from {incident.status} to {target}")
             for approval in await ApprovalRepository(session).pending_for_incident(incident_id):
@@ -419,7 +430,13 @@ class Workflow:
             "send_notification", str(incident_id), kind, job_id=f"notify:{incident_id}:{kind}:{uuid.uuid4()}"
         )
 
-    async def _get_for_update(self, session: AsyncSession, incident_id: uuid.UUID) -> Incident:
+    async def _get_for_update(
+        self, session: AsyncSession, incident_id: uuid.UUID, membership: tuple[uuid.UUID, str] | None = None
+    ) -> Incident:
+        if membership is not None:
+            repo = ConsoleRepository(session)
+            app, _ = await repo.access(*membership, write=True, lock=True)
+            return await repo.incident(app.service, incident_id, lock=True)
         incident = await IncidentRepository(session).get(incident_id, for_update=True)
         if incident is None:
             raise NotFoundError(f"Incident {incident_id} not found")
@@ -489,6 +506,7 @@ def _triage_event_data(result: TriageResult) -> dict[str, object]:
         "severity": result.severity.value,
         "error_class": result.error_class,
         "rca_summary": result.rca_summary,
+        "evidence": result.evidence[:5],
         "proposed_action": (
             {"type": result.proposed_action.type.value, "params": result.proposed_action.params}
             if result.proposed_action

@@ -5,7 +5,7 @@ server {
     server_tokens off;
     root /usr/share/nginx/html;
 
-    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header X-Content-Type-Options "nosniff" always;
 
@@ -29,6 +29,14 @@ server {
     }
 
     # Proxy only the endpoints used by the dashboard so it can use the API on the same origin.
+    location /v1/console/ {
+        client_max_body_size 8k;
+        access_log off;
+        proxy_pass http://${TRIAGE_API_UPSTREAM};
+        proxy_set_header Host $proxy_host;
+        proxy_ignore_headers X-Accel-Redirect;
+    }
+
     location ~ ^/(readyz|v1/dashboard/session|v1/incidents(/.*)?)$ {
         proxy_pass http://${TRIAGE_API_UPSTREAM};
         proxy_set_header Authorization $http_authorization;

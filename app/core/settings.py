@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     hmac_max_skew_seconds: int = 300
 
     dashboard_enabled: bool = False
+    console_google_client_id: str | None = None
+    console_google_client_secret: SecretStr | None = None
+    console_origin: str | None = None
 
     remediation_mode: RemediationMode = "dry_run"
     approval_ttl_seconds: int = 3_600

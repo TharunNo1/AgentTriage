@@ -3,92 +3,62 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent Triage | Incident operations</title>
+  <title>Operator console · Agent Triage</title>
   <link rel="stylesheet" href="/dashboard/assets/dashboard.css">
-  <script src="/dashboard/assets/dashboard.js" defer></script>
+  <script type="module" src="/dashboard/assets/dashboard.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="top">
-    <strong class="brand"><span class="mark" aria-hidden="true"></span>Agent Triage</strong>
-    <div><span id="identity"></span> <button id="sign-out" type="button" hidden>Sign out</button></div>
+    <a class="brand" href="/dashboard" aria-label="Agent Triage applications"><span class="mark" aria-hidden="true"></span> Agent Triage</a>
+    <nav id="account" aria-label="Account" hidden><a id="profile-link" href="/dashboard?view=profile">Profile</a><button id="logout">Sign out</button></nav>
   </header>
-  <main id="main" tabindex="-1">
-    <p id="message" role="status" aria-live="polite"></p>
-    <form id="sign-in" autocomplete="off">
-      <div class="intro">
-        <h1>Incident<br>operations</h1>
-        <p>Investigate alerts, review remediation proposals, and follow each incident through resolution.</p>
-        <div class="signal-field" aria-hidden="true"></div>
-      </div>
-      <div class="access">
-        <h2>Operator sign-in</h2>
-        <p id="key-help">Use your personal API key to open the incident workspace.</p>
-        <label for="key">API key</label>
-        <input id="key" type="password" required spellcheck="false" autocomplete="off" aria-describedby="key-help">
-        <button>Sign in <span aria-hidden="true">→</span></button>
-      </div>
+  <div id="frame">
+    <aside id="sidebar" hidden><p>Application</p><strong id="app-name"></strong><nav id="workspace-nav" aria-label="Application workspace"></nav></aside>
+    <main id="main" tabindex="-1">
+      <p id="message" role="status" aria-live="polite"></p>
+      <section id="content" aria-busy="true"><p>Loading console…</p></section>
+      <noscript>Enable JavaScript to sign in and open your application workspace.</noscript>
+    </main>
+  </div>
+  <template id="login">
+    <div class="signin"><div class="intro"><h1>Incident<br>operations</h1><p>Investigate alerts and review remediation for your applications.</p><div class="signal-field" aria-hidden="true"></div></div>
+    <div class="access"><h2>Operator sign-in</h2><p>Use the Google account associated with your application invitation.</p><a class="primary" id="google" href="/v1/console/auth/google">Continue with Google <span aria-hidden="true">→</span></a></div></div>
+  </template>
+  <template id="invite">
+    <form class="panel form" id="redeem"><h2>Redeem an invitation</h2><p>Enter the code your administrator shared with your Google account.</p>
+    <label for="code">Invitation code</label><input id="code" type="password" required maxlength="128" autocomplete="off"><button>Redeem invitation</button></form>
+  </template>
+  <template id="search-form">
+    <form class="filters" id="filters" action="/dashboard">
+      <input type="hidden" name="app"><input type="hidden" name="view" value="search">
+      <div><label for="q">Incident number or title</label><input id="q" type="search" name="q" maxlength="255"></div>
+      <div><label for="status">Status</label><select id="status" name="status"><option value="">All statuses</option></select></div><button>Search</button>
     </form>
-    <section id="workspace" hidden>
-      <h1>Incident operations</h1>
-      <dl class="health" aria-label="Application status">
-        <div><dt>Database</dt><dd id="database">Unknown</dd></div>
-        <div><dt>Redis</dt><dd id="redis">Unknown</dd></div>
-        <div><dt>Remediation mode</dt><dd id="mode"></dd></div>
-      </dl>
-      <div class="layout">
-        <section class="panel">
-          <h2>Incident queue</h2>
-          <form id="filters">
-            <label>Status <select id="filter-status"><option value="">All statuses</option></select></label>
-            <label>Service <input id="filter-service" placeholder="Exact service name"></label>
-            <button>Refresh</button>
-          </form>
-          <ul id="incidents" class="incident-list" aria-label="Incidents"></ul>
-          <button id="more-incidents" type="button" hidden>Load more incidents</button>
-        </section>
-        <section class="panel" id="detail">
-          <h2>Incident detail</h2>
-          <p id="select-incident">Select an incident to see its details.</p>
-          <div id="selected" hidden>
-            <h3 id="title"></h3>
-            <p id="metadata"></p>
-            <h4>Root cause analysis</h4>
-            <p id="summary"></p>
-            <p id="ticket"></p>
-            <section id="proposal" hidden>
-              <h4>Pending approval</h4>
-              <p id="approval-expiry"></p>
-              <pre id="action"></pre>
-              <form id="approval" hidden>
-                <label>Decision <select id="decision" required><option value="">Select decision</option><option value="approve">Approve</option><option value="reject">Reject</option></select></label>
-                <label id="reason-field" hidden>Reason <select id="reason">
-                  <option value="">Select reason</option>
-                  <option value="false_positive">False positive</option>
-                  <option value="handle_manually">Handle manually</option>
-                  <option value="wrong_action">Wrong action</option>
-                </select></label>
-                <label>Note <input id="approval-note" maxlength="2000"></label>
-                <button>Submit decision</button>
-              </form>
-            </section>
-            <form id="transition" hidden>
-              <label>Move to <select id="target" required>
-                <option value="">Select status</option>
-                <option value="RESOLVED">Resolved</option>
-                <option value="SUPPRESSED">Suppressed</option>
-                <option value="MANUAL">Manual</option>
-              </select></label>
-              <label>Note <input id="transition-note" maxlength="2000"></label>
-              <button>Change status</button>
-            </form>
-            <h4>Timeline</h4>
-            <ol id="events"></ol>
-            <button id="more-events" type="button" hidden>Load more events</button>
-          </div>
-        </section>
-      </div>
-    </section>
-  </main>
+  </template>
+  <template id="transition-form">
+    <form id="transition" class="filters"><div><label for="next-status">Move incident to</label>
+    <select id="next-status" required><option value="">Select status</option><option value="MANUAL">Manual</option><option value="RESOLVED">Resolved</option><option value="SUPPRESSED">Suppressed</option></select></div>
+    <div><label for="transition-note">Transition note</label><input id="transition-note" maxlength="2000"></div><button>Change status</button></form>
+  </template>
+  <template id="decision">
+    <form id="approval" class="filters">
+      <div><label for="decision-choice">Decision</label><select id="decision-choice" required><option value="">Choose a decision</option><option value="approve">Approve</option><option value="reject">Reject</option></select></div>
+      <div id="reason-field" hidden><label for="reason">Rejection reason</label><select id="reason"><option value="">Choose a reason</option><option value="false_positive">False positive</option><option value="handle_manually">Handle manually</option><option value="wrong_action">Wrong action</option></select></div>
+      <div><label for="decision-note">Decision note</label><input id="decision-note" maxlength="2000"></div><button>Submit decision</button>
+    </form>
+  </template>
+  <template id="settings-form">
+    <form class="form panel" id="settings"><h2>Edit application settings</h2>
+      <label for="silence">Alert silence threshold (minutes)</label><input type="number" id="silence" min="1" max="10080" step="1" aria-describedby="silence-help"><small id="silence-help">Leave blank to disable the alert freshness warning.</small>
+      <label for="window">Approval window (seconds)</label><input type="number" id="window" min="60" max="86400" step="1" aria-describedby="window-help"><small id="window-help">Leave blank to inherit the deployment default. Applies to new proposals.</small>
+      <button>Review changes</button>
+    </form>
+  </template>
+  <dialog id="confirm" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2><div id="dialog-body"></div>
+    <form method="dialog"><button value="cancel" class="secondary" autofocus>Cancel</button><button id="confirm-action" value="confirm">Confirm</button></form>
+  </dialog>
 </body>
 </html>
+

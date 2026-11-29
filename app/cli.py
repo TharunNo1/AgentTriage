@@ -1,8 +1,13 @@
 import argparse
 import asyncio
+import re
+import secrets
+from datetime import UTC, datetime, timedelta
 
 from app.api.auth import VALID_SCOPES, generate_api_key, hash_api_key
 from app.core.settings import get_settings
+from app.db.console import ConsoleRepository
+from app.db.console_models import Invitation
 from app.db.models import ApiClient
 from app.db.repositories import ApiClientRepository
 from app.db.session import create_engine, create_sessionmaker, transaction
@@ -46,6 +51,24 @@ async def _list() -> None:
         await engine.dispose()
 
 
+async def _invite(args: argparse.Namespace) -> None:
+    engine = create_engine(get_settings())
+    code = secrets.token_urlsafe(32)
+    try:
+        async with transaction(create_sessionmaker(engine)) as session:
+            invite = Invitation(
+                digest=hash_api_key(code),
+                email=args.email.strip().casefold(),
+                can_write=args.role == "write",
+                can_configure=args.configure,
+                expires_at=datetime.now(UTC) + timedelta(hours=args.hours),
+            )
+            await ConsoleRepository(session).invite(invite, args.service, args.application or args.service)
+        print(f"Invitation for {args.email}, valid for {args.hours} hours. Share privately:\n{code}")
+    finally:
+        await engine.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="agent-triage")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -55,9 +78,24 @@ def main() -> None:
     revoke = sub.add_parser("revoke-api-key")
     revoke.add_argument("--name", required=True)
     sub.add_parser("list-api-keys")
+    invite = sub.add_parser("invite-operator", help="Register a service and issue an email-bound application invitation")
+    invite.add_argument("--service", required=True, help="Canonical alert service name")
+    invite.add_argument("--application", help="Display name when registering the application")
+    invite.add_argument("--email", required=True)
+    invite.add_argument("--role", choices=["read", "write"], default="read")
+    invite.add_argument("--configure", action="store_true")
+    invite.add_argument("--hours", type=int, default=24)
     args = parser.parse_args()
 
-    if args.command == "create-api-key":
+    if args.command == "invite-operator":
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,254}", args.service):
+            parser.error("--service must be a lowercase service identifier")
+        if not 1 <= args.hours <= 168 or (args.configure and args.role != "write"):
+            parser.error("Invitations last 1-168 hours. Configuration requires the write role.")
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+", args.email) or len(args.email) > 254 or len(args.application or "") > 255:
+            parser.error("Invalid email or application name")
+        asyncio.run(_invite(args))
+    elif args.command == "create-api-key":
         scopes = sorted({s.strip() for s in args.scopes.split(",") if s.strip()})
         if not scopes or not set(scopes) <= VALID_SCOPES:
             parser.error(f"scopes must be a subset of {sorted(VALID_SCOPES)}")

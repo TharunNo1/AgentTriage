@@ -110,7 +110,8 @@ async def _clean(engine: AsyncEngine, redis: Redis, sessionmaker: async_sessionm
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE incidents, alert_signals, incident_events, remediation_actions, approvals, agent_runs, api_clients "
+                "TRUNCATE console_applications, console_people, incidents, alert_signals, incident_events, "
+                "remediation_actions, approvals, agent_runs, api_clients "
                 "RESTART IDENTITY CASCADE"
             )
         )

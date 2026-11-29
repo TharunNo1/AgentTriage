@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,6 +20,7 @@ class Container:
     guards: RedisGuards
     ingest: IngestService
     workflow: Workflow
+    http: httpx.AsyncClient | None = None
 
 
 def get_container(request: Request) -> Container:

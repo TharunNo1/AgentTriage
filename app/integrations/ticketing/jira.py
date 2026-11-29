@@ -13,6 +13,10 @@ _PROJECT = re.compile(r"[A-Z][A-Z0-9]*")
 _ISSUE = re.compile(r"[A-Z][A-Z0-9]*-[1-9][0-9]*")
 
 
+def valid_site(site: str) -> bool:
+    return _SITE.fullmatch(site.rstrip("/")) is not None
+
+
 class JiraSyncError(RuntimeError):
     pass
 
@@ -29,7 +33,7 @@ class _SearchResult(BaseModel):
 class JiraTicketing:
     def __init__(self, client: httpx.AsyncClient, *, site: str, project: str, issue_type_id: str, email: str, token: str) -> None:
         self._site = site.rstrip("/")
-        if _SITE.fullmatch(self._site) is None:
+        if not valid_site(self._site):
             raise ValueError("TRIAGE_JIRA_SITE must be an HTTPS atlassian.net tenant URL")
         if _PROJECT.fullmatch(project) is None or re.fullmatch(r"[1-9][0-9]*", issue_type_id) is None:
             raise ValueError("Jira requires a project key and numeric issue type ID")

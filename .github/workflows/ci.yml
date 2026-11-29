@@ -54,8 +54,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --all-extras --dev --locked
-      - name: Unit and integration tests (testcontainers)
-        run: uv run pytest --cov=app --cov-report=term-missing
+      - name: Unit, integration and Chrome operator journeys (testcontainers)
+        run: uv run --locked --group browser pytest --cov=app --cov-report=term-missing
 
   docker:
     name: Docker

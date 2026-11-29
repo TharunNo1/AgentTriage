@@ -6,7 +6,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.settings import get_settings
-from app.db import models  # noqa: F401  # register models on the metadata
+from app.db import console_models, models  # noqa: F401  # register models on the metadata
 from app.db.base import Base
 
 config = context.config

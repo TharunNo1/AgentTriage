@@ -36,5 +36,13 @@ class RedisGuards:
     async def store_idempotent(self, client: str, key: str, response: dict[str, Any], ttl: int) -> None:
         await self._redis.set(f"{_PREFIX}:idem:{client}:{key}", json.dumps(response), ex=ttl)
 
+    async def console_put(self, key: str, value: dict[str, str], ttl: int) -> None:
+        await self._redis.set(f"{_PREFIX}:console:{key}", json.dumps(value), ex=ttl)
+
+    async def console_get(self, key: str, *, consume: bool = False) -> dict[str, str] | None:
+        full_key = f"{_PREFIX}:console:{key}"
+        raw = await self._redis.getdel(full_key) if consume else await self._redis.get(full_key)
+        return dict(json.loads(raw)) if raw else None
+
     async def ping(self) -> bool:
         return bool(await self._redis.ping())

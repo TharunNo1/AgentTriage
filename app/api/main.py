@@ -2,6 +2,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import httpx
 import structlog
 from arq import create_pool
 from arq.connections import RedisSettings
@@ -9,8 +10,9 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.console_body import ConsoleBodyLimit
 from app.api.deps import Container
-from app.api.routers import alerts, dashboard, health, incidents
+from app.api.routers import alerts, console, console_auth, dashboard, health, incidents
 from app.core.errors import DomainError
 from app.core.logging import configure_logging, get_logger
 from app.core.settings import Settings, get_settings
@@ -43,7 +45,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sessionmaker = create_sessionmaker(engine)
         redis = await create_pool(RedisSettings.from_dsn(str(settings.redis_url)))
         guards, queue = RedisGuards(redis), ArqJobQueue(redis)
+        http = httpx.AsyncClient(timeout=5, follow_redirects=False)
         app.state.container = Container(
+            http=http,
             settings=settings,
             sessionmaker=sessionmaker,
             guards=guards,
@@ -54,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await http.aclose()
             await redis.aclose()
             await engine.dispose()
 
@@ -67,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         response.headers["x-request-id"] = request_id
         # Session capabilities and incident responses are specific to the authenticated client.
-        if request.url.path.startswith(("/v1/incidents", "/v1/dashboard/")):
+        if request.url.path.startswith(("/v1/incidents", "/v1/dashboard/", "/v1/console/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -77,6 +82,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.url.path.startswith("/v1/console/"):
+            return _problem(422, "Unprocessable Content", "Invalid console request parameters", request)
         return _problem(422, "Unprocessable Content", str(exc.errors()), request)
 
     app.include_router(health.router)
@@ -84,4 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(incidents.router)
     if settings.dashboard_enabled:
         app.include_router(dashboard.router)
+        app.add_middleware(ConsoleBodyLimit)
+        app.include_router(console_auth.router)
+        app.include_router(console.router)
     return app

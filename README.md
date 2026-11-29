@@ -34,6 +34,32 @@ curl localhost:8000/v1/incidents -H "Authorization: Bearer $OPERATOR_KEY"
 
 OpenAPI docs are served at `http://localhost:8000/docs`; Prometheus metrics at `/metrics`.
 
+### Stop, restart, or rebuild containers
+
+Run these commands from the repository root. To stop the stack, including the optional dashboard, use `stop`. This preserves the containers and database.
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile dashboard stop
+```
+
+Use `restart` to restart just the API and worker with their current images while the database and Redis are running.
+
+```bash
+docker compose -f deploy/docker-compose.yml restart api worker
+```
+
+After editing application code, rebuild the images and bring the stack up so the containers use the new code. This command also starts a stopped stack.
+
+```bash
+docker compose -f deploy/docker-compose.yml up --build -d
+```
+
+If you use the dashboard, include its profile to rebuild the frontend too.
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile dashboard up --build -d
+```
+
 ## Gemini analysis
 
 To enable Gemini, set `TRIAGE_TRIAGE_AGENT=gemini`, `TRIAGE_GEMINI_MODEL` to a model that supports structured
@@ -132,8 +158,11 @@ Set `TRIAGE_DASHBOARD_ENABLED=true` in `.env`, then run
 Open `http://localhost:8080/dashboard`. The frontend runs in its own container and proxies dashboard API requests.
 See the [frontend deployment guide](frontend/README.md) for standalone image builds and Helm deployment.
 
-Issue each person their own revocable key with `uv run agent-triage create-api-key --name <name> --scopes <role>`.
-Sign in by entering the key. The page keeps it in memory until you sign out or navigate away.
+Configure Google sign-in and issue application invitations using the [operator console guide](frontend/README.md).
+Operators can review their queues, search incident UUIDs or titles, act on proposals, inspect integration health and
+edit permitted application settings. Revoke legacy human bearer keys during rollout.
+
+Machine clients retain the following API scopes.
 
 | Role | Read incidents, timeline, and proposals | Change incident status | Approve or reject proposals | Ingest alerts |
 |------|-----------------------------------------------------|------------------------|-----------------------------|---------------|
@@ -144,5 +173,5 @@ Sign in by entering the key. The page keeps it in memory until you sign out or n
 | `ingest` | | | | Yes |
 
 Roles can be combined. An incident status change can close a pending approval as part of the existing incident
-lifecycle. The dashboard's Refresh button reloads incidents, the selected timeline, and Postgres/Redis readiness.
+lifecycle. Application memberships and configuration permissions are managed separately.
 Use `uv run agent-triage revoke-api-key --name <name>` to revoke a credential.

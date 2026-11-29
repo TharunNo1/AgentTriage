@@ -72,6 +72,14 @@ Every transition appends to `incident_events`, which is the audit log and the so
 For newly approved dry-run actions, the approval transaction also persists the next delivery time. The worker
 recovers missed execution and verification jobs at startup and every minute. See [ADR 0020](adr/0020-approved-dry-run-delivery.md).
 
+## Operator console
+
+The NGINX frontend serves the sign-in shell and proxies the same-origin console API. Google authenticates humans.
+PostgreSQL holds application membership, single-use invitation digests, versioned settings, and check results.
+Redis holds short-lived sign-in state and expiring sessions. Application reads join the registered service to
+incidents. Browser approvals and transitions enter the existing workflow with the operator's membership and
+write their audit event in the decision transaction. See [ADR 0021](adr/0021-application-operator-console.md).
+
 ## Components
 
 | Component | Responsibility | Scaling |

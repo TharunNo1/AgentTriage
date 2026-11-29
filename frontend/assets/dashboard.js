@@ -1,265 +1,170 @@
-"use strict";
+import {$, announce, api, appId, appendList, badge, buckets, button, confirmChange, content, element, facts,
+  failure, heading, link, params, readable, stamp, submit, template, url, view, workspace} from "./console-ui.js";
 
-const byId = (id) => document.getElementById(id);
-const statuses = ["NEW", "TRIAGING", "AWAITING_APPROVAL", "REMEDIATING", "VERIFYING", "MANUAL", "ESCALATED", "RESOLVED", "SUPPRESSED"];
-const eventLimit = 50;
-const time = (value) => new Date(value).toLocaleString();
-const message = (value) => { byId("message").textContent = value; };
-// Keep the bearer token in page memory so signing out or leaving the page discards it.
-let token = "";
-let session;
-let controller;
-let cursor;
-let filters;
-let current;
-let proposal;
-let eventCursor;
+const pages = {queue:"Your Queue", search:"Incident Search", stats:"Incident Stats", health:"Application Health", config:"Configuration"};
+const statuses = ["NEW","TRIAGING","AWAITING_APPROVAL","REMEDIATING","VERIFYING","MANUAL","ESCALATED","RESOLVED","SUPPRESSED"];
 
-for (const status of statuses) byId("filter-status").add(new Option(status.replaceAll("_", " "), status));
-
-function signOut() {
-  controller?.abort();
-  controller = undefined;
-  token = "";
-  session = undefined;
-  cursor = undefined;
-  current = undefined;
-  proposal = undefined;
-  for (const id of ["identity", "mode", "incidents", "title", "metadata", "summary", "ticket", "action", "approval-expiry", "events"]) {
-    byId(id).replaceChildren();
-  }
-  for (const id of ["sign-in", "filters", "approval", "transition"]) byId(id).reset();
-  for (const id of ["workspace", "sign-out", "selected", "more-incidents", "more-events"]) byId(id).hidden = true;
-  byId("select-incident").hidden = false;
-  byId("sign-in").hidden = false;
-  message("");
+function clearNavigation() {
+  $("#sidebar").hidden = true;
+  $("#frame").classList.remove("workspace");
 }
-byId("sign-out").addEventListener("click", () => { signOut(); byId("key").focus(); });
-window.addEventListener("pagehide", signOut);
-
-/** Run one user operation at a time and let sign-out cancel its pending requests. */
-async function run(task) {
-  if (controller) return;
-  const operation = new AbortController();
-  controller = operation;
-  document.body.setAttribute("aria-busy", "true");
-  message("");
-  try {
-    await task(operation.signal);
-  } catch (error) {
-    if (!operation.signal.aborted) {
-      if (error.status === 401 || !session) signOut();
-      message(error.message || "Request failed.");
-    }
-  } finally {
-    // An aborted operation can finish after a new sign-in has acquired its own controller.
-    if (controller === operation) controller = undefined;
-    if (!controller) document.body.removeAttribute("aria-busy");
-  }
+function login() {
+  clearNavigation();
+  $("#account").hidden = true;
+  content.replaceChildren(template("login"));
+  $("#google").href += "?" + new URLSearchParams({destination: params.toString()});
+  if (params.get("signin") === "retry") announce("Google sign-in did not finish. Please try again.");
+  if (params.get("signin") === "unavailable") announce("Google sign-in needs deployment configuration. Contact your administrator.");
 }
-
-async function api(path, signal, body) {
-  const headers = { Authorization: `Bearer ${token}` };
-  if (body) headers["Content-Type"] = "application/json";
-  const response = await fetch(path, {
-    method: body ? "POST" : "GET",
-    headers,
-    body: body && JSON.stringify(body),
-    cache: "no-store",
-    credentials: "omit",
-    redirect: "error",
-    signal,
+function invite() {
+  content.append(template("invite"));
+  submit($("#redeem"), async () => {
+    await api("/v1/console/redeem", "POST", {code: $("#code").value.trim()});
+    location.assign("/dashboard");
   });
-  if (!response.ok) {
-    const problem = await response.json().catch(() => null);
-    signal.throwIfAborted();
-    const detail = problem?.detail || (response.status >= 500
-      ? "The incident API is unavailable. Try again shortly."
-      : `Request failed (${response.status}).`);
-    throw Object.assign(new Error(detail), { status: response.status });
-  }
-  const data = await response.json();
-  signal.throwIfAborted();
-  return data;
 }
-
-async function refreshHealth(signal) {
-  let checks = {};
-  try {
-    const response = await fetch("/readyz", { cache: "no-store", credentials: "omit", signal });
-    if (response.ok || response.status === 503) checks = (await response.json()).checks || {};
-  } catch {
-    signal.throwIfAborted();
-  }
-  signal.throwIfAborted();
-  for (const name of ["database", "redis"]) byId(name).textContent = checks[name] || "Unknown";
-}
-
-async function loadIncidents(signal, append = false) {
-  const query = new URLSearchParams(filters);
-  if (append && cursor) query.set("cursor", cursor);
-  const page = await api(`/v1/incidents?${query}`, signal);
-  const list = byId("incidents");
-  if (!append) list.replaceChildren();
-  for (const incident of page.items) {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    const description = document.createElement("span");
-    button.type = "button";
-    button.textContent = incident.title;
-    button.dataset.id = incident.id;
-    button.setAttribute("aria-pressed", String(current?.id === incident.id));
-    description.className = "hint";
-    const severity = document.createElement("span");
-    severity.className = "severity";
-    severity.dataset.level = incident.severity;
-    severity.textContent = incident.severity;
-    description.append(severity, `${incident.service} · ${incident.status.replaceAll("_", " ")}`);
-    button.append(description);
-    button.addEventListener("click", () => run((signal) => loadDetail(incident.id, signal)));
-    item.append(button);
-    list.append(item);
-  }
-  if (!append && !page.items.length) {
-    const item = document.createElement("li");
-    item.textContent = "No incidents match these filters.";
-    list.append(item);
-  }
-  cursor = page.next_cursor;
-  byId("more-incidents").hidden = !cursor;
-}
-
-async function loadEvents(id, signal) {
-  const rows = await api(`/v1/incidents/${id}/events?after_id=${eventCursor}&limit=${eventLimit}`, signal);
-  for (const event of rows) {
-    const item = document.createElement("li");
-    item.textContent = event.type.replaceAll("_", " ");
-    if (event.to_status) item.append(` → ${event.to_status.replaceAll("_", " ")}`);
-    if (typeof event.data?.note === "string" && event.data.note) item.append(` / ${event.data.note}`);
-    const context = document.createElement("span");
-    context.className = "hint";
-    context.textContent = `${event.actor} · ${time(event.created_at)}`;
-    item.append(context);
-    byId("events").append(item);
-    eventCursor = event.id;
-  }
-  if (!rows.length && !eventCursor) {
-    const item = document.createElement("li");
-    item.textContent = "No events recorded.";
-    byId("events").append(item);
-  }
-  byId("more-events").hidden = rows.length < eventLimit;
-}
-
-async function loadDetail(id, signal) {
-  byId("selected").hidden = true;
-  byId("select-incident").hidden = false;
-  current = undefined;
-  proposal = undefined;
-  const incident = await api(`/v1/incidents/${id}`, signal);
-  if (incident.status === "AWAITING_APPROVAL") proposal = await api(`/v1/incidents/${id}/approval`, signal);
-  eventCursor = 0;
-  byId("events").replaceChildren();
-  await loadEvents(id, signal);
-  current = incident;
-  for (const button of byId("incidents").querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.id === id));
-  }
-  byId("title").textContent = incident.title;
-  byId("metadata").textContent = `${incident.service} / ${incident.severity} / ${incident.status.replaceAll("_", " ")} / ${incident.occurrence_count} signals / last seen ${time(incident.last_signal_at)}`;
-  byId("summary").textContent = incident.rca_summary || "No root cause analysis recorded.";
-  byId("ticket").textContent = incident.ticket_id ? `Ticket ${incident.ticket_id}` : "";
-  byId("proposal").hidden = !proposal;
-  byId("approval").hidden = !proposal || !session.can_decide_approval;
-  byId("approval").reset();
-  updateReason();
-  if (proposal) {
-    byId("approval-expiry").textContent = `Expires ${time(proposal.expires_at)}`;
-    byId("action").textContent = JSON.stringify({ action: proposal.action_type, parameters: proposal.params }, null, 2);
-  }
-  byId("transition").reset();
-  byId("transition").hidden = !session.can_transition || ["RESOLVED", "SUPPRESSED"].includes(incident.status);
-  for (const option of byId("target").options) option.disabled = option.value === incident.status;
-  byId("select-incident").hidden = true;
-  byId("selected").hidden = false;
-}
-
-function updateReason() {
-  const rejecting = byId("decision").value === "reject";
-  byId("reason-field").hidden = !rejecting;
-  byId("reason").required = rejecting;
-}
-byId("decision").addEventListener("change", updateReason);
-
-byId("sign-in").addEventListener("submit", (event) => {
-  event.preventDefault();
-  run(async (signal) => {
-    token = byId("key").value.trim();
-    byId("sign-in").reset();
-    session = await api("/v1/dashboard/session", signal);
-    byId("identity").textContent = session.name;
-    byId("mode").textContent = session.remediation_mode.replaceAll("_", " ");
-    byId("workspace").hidden = false;
-    byId("sign-out").hidden = false;
-    byId("sign-in").hidden = true;
-    byId("main").focus();
-    filters = {};
-    await Promise.all([refreshHealth(signal), loadIncidents(signal)]);
-  });
-});
-
-byId("filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  run(async (signal) => {
-    const params = new URLSearchParams();
-    const status = byId("filter-status").value;
-    const service = byId("filter-service").value.trim();
-    if (status) params.set("status", status);
-    if (service) params.set("service", service);
-    const previous = filters;
-    filters = params;
-    try {
-      await loadIncidents(signal);
-    } catch (error) {
-      if (!signal.aborted) filters = previous;
-      throw error;
-    }
-    await refreshHealth(signal);
-    if (current) await loadDetail(current.id, signal);
-  });
-});
-byId("more-incidents").addEventListener("click", () => run((signal) => loadIncidents(signal, true)));
-byId("more-events").addEventListener("click", () => run((signal) => loadEvents(current.id, signal)));
-
-/** Report refresh failures separately so an operator knows the change has already been saved. */
-async function submitAction(path, body, signal) {
-  const { id } = current;
-  await api(`/v1/incidents/${id}/${path}`, signal, body);
-  try {
-    await loadDetail(id, signal);
-    await loadIncidents(signal);
-  } catch (error) {
-    if (signal.aborted || error.status === 401) throw error;
-    message(`Change saved. Refresh failed: ${error.message}`);
+function applications(user) {
+  heading("Applications");
+  if (!user.applications.length) {
+    content.append(element("p", "You do not have application access yet. Redeem an invitation below or contact your administrator."));
+    invite();
     return;
   }
-  message("Change saved.");
+  const grid = element("div", null, "cards");
+  for (const app of user.applications) {
+    const card = link("", "/dashboard?" + new URLSearchParams({app: app.id}), "card");
+    card.append(element("h2", app.name), facts(app.counts, "metric-row"));
+    grid.append(card);
+  }
+  content.append(grid);
 }
+function profile(user) {
+  heading("Profile and access");
+  $("#profile-link").setAttribute("aria-current","page");
+  const form = element("form", null, "form panel");
+  const label = element("label","Display name");
+  const input = element("input");
+  label.htmlFor = input.id = "display-name";
+  input.value = user.name; input.required = true; input.maxLength = 100;
+  form.append(element("p",user.email), label, input, element("button","Save name"));
+  content.append(form);
+  submit(form, async () => { await api("/v1/console/me","PUT",{name:input.value}); announce("Display name saved."); });
+  for (const app of user.applications) {
+    const remove = button("Remove my access", async () => {
+      if (!await confirmChange("Leave " + app.name + "?", ["You will need a new invitation to regain access."], "Remove access")) return;
+      try {
+        await api("/v1/console/apps/" + app.id + "/membership","DELETE");
+        location.replace("/dashboard?view=profile");
+      } catch (error) { failure(error); }
+    });
+    const group = element("section",null,"panel");
+    group.append(element("h2",app.name), element("p",(app.can_write ? "Read/Write" : "Read") + (app.can_configure ? " · Configuration editor" : "")),remove);
+    content.append(group);
+  }
+  invite();
+}
+function navigation(app) {
+  $("#frame").classList.add("workspace");
+  $("#sidebar").hidden = false;
+  $("#app-name").textContent = app.name;
+  $("#workspace-nav").replaceChildren();
+  for (const [key,label] of Object.entries(pages)) {
+    const a = link(label,url(key));
+    if (key === view) a.setAttribute("aria-current","page");
+    $("#workspace-nav").append(a);
+  }
+}
+async function incidents() {
+  const search = view === "search";
+  heading(pages[view]);
+  if (search) {
+    content.append(template("search-form"));
+    $("#filters").elements.app.value = appId;
+    $("#q").value = params.get("q") || "";
+    for (const status of statuses) $("#status").add(new Option(readable(status), status));
+    $("#status").value = params.get("status") || "";
+  } else {
+    content.append(element("p","Active incidents assigned to you and proposals awaiting your review."));
+  }
+  const query = new URLSearchParams({queue: String(!search)});
+  for (const key of ["status","q","cursor"]) if (params.get(key)) query.set(key,params.get(key));
+  const page = await api(workspace + "/incidents?" + query);
+  appendList(content, page.items, row => {
+    const a = link("",url("incident",{id:row.id}),"item");
+    const meta = element("span",null,"metadata");
+    meta.append(badge(row.severity), badge(readable(row.status)),element("span","Updated " + stamp(row.updated_at)));
+    a.append(element("strong",row.title),element("small",row.id),meta);
+    return a;
+  },search ? "No incidents match these filters." : "Your queue is clear.");
+  if (page.next_cursor) {
+    const next = new URLSearchParams(params);
+    next.set("cursor",page.next_cursor);
+    content.append(link("Next 50 incidents","/dashboard?" + next));
+  }
+}
+async function stats() {
+  heading(pages.stats);
+  const days = params.get("days") || "7";
+  const nav = element("nav"); nav.setAttribute("aria-label","Statistics time range");
+  for (const n of [7,30,90]) {
+    const a = link(n + " days", url("stats",{days:n}));
+    if (String(n) === days) a.setAttribute("aria-current","page");
+    nav.append(a);
+  }
+  content.append(nav);
+  const series = await api(workspace + "/stats?days=" + encodeURIComponent(days));
+  const totals = Object.fromEntries(buckets.map(k => [k,0]));
+  const table = element("table");
+  const caption = table.createCaption(); caption.id = "trend-title";
+  caption.textContent = "Incidents created each day (UTC), grouped by current status";
+  const headers = table.createTHead().insertRow();
+  for (const key of ["Date", ...buckets]) { const th = element("th", key); th.scope = "col"; headers.append(th); }
+  const body = table.createTBody();
+  for (const [day,row] of Object.entries(series).reverse()) {
+    const tr = body.insertRow(), th = element("th", day);
+    th.scope = "row"; tr.append(th);
+    for (const key of buckets) { tr.insertCell().textContent = row[key]; totals[key] += row[key]; }
+  }
+  const wrap = element("div",null,"table-wrap"); wrap.tabIndex = 0;
+  wrap.setAttribute("role","region"); wrap.setAttribute("aria-labelledby",caption.id); wrap.append(table);
+  content.append(facts(totals,"metrics"),wrap);
+}
+async function start() {
+  try {
+    if (appId) {
+      navigation({name:"Loading application…"});
+      $("#sidebar").inert = true;
+    }
+    const user = await api("/v1/console/me");
+    $("#account").hidden = false;
+    $("#logout").onclick = async () => {
+      try { await api("/v1/console/logout","POST"); location.replace("/dashboard"); } catch (error) { failure(error); }
+    };
+    if (!appId) return view === "profile" ? profile(user) : applications(user);
+    const app = user.applications.find(item => item.id === appId);
+    if (!app) {
+      clearNavigation();
+      heading("Application unavailable");
+      content.append(element("p","This account has no access to the requested application."),link("View my applications","/dashboard"));
+      invite(); return;
+    }
+    navigation(app);
+    $("#sidebar").inert = false;
+    if (view === "queue" || view === "search") await incidents();
+    else if (view === "stats") await stats();
+    else if (view === "incident") await (await import("./incident.js")).detail(app);
+    else if (view === "config" || view === "health") await (await import("./settings.js"))[view](app);
+    else { heading("Page unavailable"); content.append(link("Open your queue",url("queue"))); }
+  } catch (error) {
+    if (error.status === 401) login();
+    else {
+      if ($("#sidebar").inert) clearNavigation();
+      heading(error.status === 403 || error.status === 404 ? "Workspace unavailable" : "Could not load console");
+      announce(error.message);
+      content.append(link("Applications","/dashboard"),button("Retry",() => location.reload()));
+    }
+  } finally { content.setAttribute("aria-busy","false"); }
+}
+window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+start();
 
-byId("approval").addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!session?.can_decide_approval || !current || !proposal) return;
-  const decision = byId("decision").value;
-  const reason = decision === "reject" ? byId("reason").value : null;
-  // Bind the decision to the proposal displayed here in case another operator has already requested a replacement.
-  run((signal) => submitAction("approval", {
-    approval_id: proposal.approval_id, decision, reason, note: byId("approval-note").value || null,
-  }, signal));
-});
-byId("transition").addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!session?.can_transition || !current) return;
-  run((signal) => submitAction("transition", {
-    status: byId("target").value, note: byId("transition-note").value || null,
-  }, signal));
-});
