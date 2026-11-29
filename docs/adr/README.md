@@ -24,3 +24,4 @@ See [0001](0001-record-architecture-decisions.md) for why and how we record deci
 | [0019](0019-team-scoped-workflow-engine.md) | A versioned workflow engine for team-owned records | Proposed |
 | [0020](0020-approved-dry-run-delivery.md) | Recover delivery of approved dry-run work | Proposed |
 | [0021](0021-application-operator-console.md) | Application-scoped access to the operator console | Proposed |
+| [0022](0022-application-approval-deadlines.md) | Bound application approval windows by the deployment deadline | Proposed |

@@ -159,9 +159,14 @@ async def test_stale_proposal_and_permissions(
     dest = "?app=" + a + "&view=incident&id=" + ident
     await sign_in(page, origin, dest)
     await pw.expect(page.get_by_role("heading", name="Application unavailable")).to_be_visible()
-    await redeem(page, code)
+    await page.get_by_label("Invitation code").fill(code)
+    await page.get_by_role("button", name="Redeem invitation").click()
+    await pw.expect(page.get_by_role("heading", name="Audit timeline")).to_be_visible()
+    assert page.url == origin + "/dashboard" + dest
     assert (await page.request.post(origin + "/v1/console/redeem", headers=MUTATE, data={"code": view})).status == 204
-    await page.goto(origin + "/dashboard" + dest)
+    await page.get_by_role("button", name="Sign out").click()
+    await pw.expect(page.get_by_role("link", name="Continue with Google")).to_be_visible()
+    await sign_in(page, origin, dest)
     await pw.expect(page.get_by_role("heading", name="Pending approval")).to_be_visible()
     path = origin + f"/v1/console/apps/{a}/incidents/{ident}"
     proposal = (await (await page.request.get(path)).json())["proposal"]
@@ -178,6 +183,19 @@ async def test_stale_proposal_and_permissions(
     await pw.expect(page.get_by_role("heading", name="Configuration", exact=True)).to_be_visible()
     await pw.expect(page.get_by_role("button", name="Review changes")).to_have_count(0)
     assert (await page.request.get(origin + f"/v1/console/apps/{b}/incidents/{ident}")).status == 404
+    await page.set_viewport_size({"width": 1280, "height": 800})
+    await page.get_by_role("link", name="Profile").click()
+    # Identify the membership by its application heading.
+    billing = page.locator("section.panel").filter(has=page.get_by_role("heading", name="Billing"))
+    remove = billing.get_by_role("button", name="Remove my access")
+    await remove.click()
+    await page.get_by_role("button", name="Cancel").click()
+    await pw.expect(remove).to_be_focused()
+    await remove.click()
+    await page.get_by_role("button", name="Remove access", exact=True).click()
+    await pw.expect(page.get_by_role("heading", name="Checkout")).to_be_visible()
+    await pw.expect(billing).to_have_count(0)
+    assert (await page.request.get(origin + f"/v1/console/apps/{b}/config")).status == 404
 
 
 async def test_health_and_configuration_conflicts(page: pw.Page, origin: str, container: Container, monkeypatch) -> None:

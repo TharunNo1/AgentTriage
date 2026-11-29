@@ -101,7 +101,12 @@ async def test_invitation_access_and_configuration(human_client: AsyncClient, co
     assert (await http.put(f"/v1/console/apps/{b}/config", headers=MUTATE, json=update)).status_code == 403
     assert (await http.post(f"/v1/console/apps/{b}/health", headers=MUTATE)).status_code == 403
     assert (await http.put(base + "/config", headers=MUTATE, json={**update, "approval_seconds": 0})).status_code == 422
+    too_long = {**update, "approval_seconds": container.settings.approval_ttl_seconds + 1}
+    assert (await http.put(base + "/config", headers=MUTATE, json=too_long)).status_code == 400
     assert (await http.put(base + "/config", headers=MUTATE, json=update)).status_code == 204
+    async with container.sessionmaker() as session:
+        # A tighter deployment limit also applies to settings saved before the change.
+        assert await ConsoleRepository(session).approval_window("checkout", 120) == 120
     assert (await http.put(base + "/config", headers=MUTATE, json=update)).status_code == 409
     config = (await http.get(base + "/config")).json()
     assert config["version"] == 2 and config["changes"][0]["actor"] == "google:123"

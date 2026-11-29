@@ -70,7 +70,9 @@ describe the API deployment's view of shared adapters. Keep provider selections 
 Supply the API with read-only Jira project access when checking Jira. Rotate credentials through deployment secrets.
 
 Configuration compares the submitted version under a row lock and records the actor, changed field names and time.
-An empty approval window inherits the deployment default. Edits apply when a new proposal is created.
+An empty approval window inherits the deployment limit. Application editors can shorten the window. A worker also
+applies its deployment limit to previously stored overrides when creating a new proposal. See
+[ADR 0022](../docs/adr/0022-application-approval-deadlines.md).
 Disabling `TRIAGE_DASHBOARD_ENABLED` closes console endpoints. To roll back, restore the prior API, frontend,
 and workers before considering a schema downgrade. Retain migration 0003 to preserve membership and audit history.
 

@@ -9,7 +9,7 @@ from app.api.deps import ContainerDep
 from app.api.routers.console_auth import Human
 from app.api.schemas import ApprovalDecision, EventOut, IncidentOut, IncidentPage, OperatorTransition
 from app.core.errors import DomainError, RateLimitedError
-from app.db.console import ConsoleRepository
+from app.db.console import ConsoleRepository, effective_approval_window
 from app.db.repositories import ApprovalRepository, EventRepository, IncidentRepository
 from app.db.session import transaction
 from app.domain.models import IncidentStatus
@@ -143,6 +143,7 @@ async def config(app_id: uuid.UUID, container: ContainerDep, human: Human) -> di
             approval_seconds=app.approval_seconds,
             silence_minutes=app.silence_minutes,
             approval_default=s.approval_ttl_seconds,
+            effective_approval_seconds=effective_approval_window(app.approval_seconds, s.approval_ttl_seconds),
             mode=s.remediation_mode,
             agent=s.triage_agent,
             ticketing=s.ticketing,
@@ -162,6 +163,9 @@ async def save_config(app_id: uuid.UUID, container: ContainerDep, human: Human, 
     async with transaction(container.sessionmaker) as session:
         repo = ConsoleRepository(session)
         app, _ = await repo.access(app_id, human.subject, configure=True, lock=True)
+        limit = container.settings.approval_ttl_seconds
+        if body.approval_seconds is not None and body.approval_seconds > limit:
+            raise DomainError(f"The deployment limits approval windows to {limit} seconds")
         await repo.save(app, f"google:{human.subject}", body.version, body.approval_seconds, body.silence_minutes)
 
 
