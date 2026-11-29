@@ -78,7 +78,8 @@ The NGINX frontend serves the sign-in shell and proxies the same-origin console 
 PostgreSQL holds application membership, single-use invitation digests, versioned settings, and check results.
 Redis holds short-lived sign-in state and expiring sessions. Application reads join the registered service to
 incidents. Browser approvals and transitions enter the existing workflow with the operator's membership and
-write their audit event in the decision transaction. See [ADR 0021](adr/0021-application-operator-console.md).
+write their audit event in the decision transaction. Application approval windows are bounded by the worker’s deployment TTL.
+See [ADR 0021](adr/0021-application-operator-console.md) and [ADR 0022](adr/0022-application-approval-deadlines.md).
 
 ## Components
 

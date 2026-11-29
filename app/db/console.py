@@ -19,6 +19,10 @@ def bucket(status: IncidentStatus) -> str:
     return "Open" if status in (IncidentStatus.NEW, IncidentStatus.ESCALATED) else "In Progress"
 
 
+def effective_approval_window(override: int | None, deployment_limit: int) -> int:
+    return deployment_limit if override is None else min(override, deployment_limit)
+
+
 def counts() -> dict[str, int]:
     return {"Open": 0, "In Progress": 0, "Closed": 0}
 
@@ -153,7 +157,7 @@ class ConsoleRepository:
         value = await self.session.scalar(
             select(Application.approval_seconds).where(Application.service == service.strip().lower())
         )
-        return value if value is not None else fallback
+        return effective_approval_window(value, fallback)
 
     async def save(
         self, app: Application, subject: str, version: int, approval_seconds: int | None, silence_minutes: int | None

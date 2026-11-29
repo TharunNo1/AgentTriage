@@ -44,7 +44,7 @@ export async function config(app) {
     ["telemetry","Telemetry",{"Logs and metrics":"No source adapter configured"}],
     ["ticketing","Ticketing",{"Deployment adapter":data.ticketing,"Credential":data.ticket_credential ? "Present" : "Absent"}],
     ["notifications","Notifications",{"Deployment adapter":data.notifications,"Credential":data.notification_credential ? "Present" : "Absent"}],
-    ["triage","Triage behavior",{"Analysis agent":data.agent,"Execution mode":data.mode,"Approval window":(data.approval_seconds ?? data.approval_default) + " seconds"}]
+    ["triage","Triage behavior",{"Analysis agent":data.agent,"Execution mode":data.mode,"Approval window":(data.effective_approval_seconds ?? data.approval_seconds ?? data.approval_default) + " seconds"}]
   ];
   for (const [id,title,values] of sections) {
     const block = panel(title,facts(values)); block.id = id; groups.append(block);
@@ -55,6 +55,8 @@ export async function config(app) {
     const silence = $("#silence"), windowInput = $("#window");
     silence.value = data.silence_minutes ?? ""; windowInput.value = data.approval_seconds ?? "";
     windowInput.placeholder = String(data.approval_default);
+    windowInput.max = String(Math.min(Number(windowInput.max), data.approval_default));
+    $("#window-help").textContent = "Leave blank to inherit the deployment limit of " + data.approval_default + " seconds. Applies to new proposals.";
     submit($("#settings"),async () => {
       const draft = {silence_minutes:silence.value === "" ? null : silence.valueAsNumber,
         approval_seconds:windowInput.value === "" ? null : windowInput.valueAsNumber};
